@@ -1,0 +1,50 @@
+name: Docs
+on:
+  pull_request:
+    branches: [main, odessa, palau]
+  push:
+    branches: [main, odessa, palau]
+
+permissions:
+  contents: read
+
+jobs:
+  # PR check only, nothing is published.
+  # Broken links are listed in the log but do not fail the build (raise_error: false in mkdocs.yml).
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build docs and check links
+        run: make build
+        env:
+          ENABLED_HTMLPROOFER: "true"
+
+  publish:
+    if: github.event_name == 'push' && github.repository_owner == 'edgexfoundry'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      # All branches publish to the same gh-pages branch, so runs must be serialized.
+      # GitHub keeps at most one pending run per group; an older pending run is cancelled
+      # when a newer one queues. Re-run the cancelled one if it was for another branch.
+      group: gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build docs
+        run: make build
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./docs
+          # Each branch only builds its own version directory (site_dir in mkdocs.yml),
+          # so keep the directories of the other versions.
+          keep_files: true
